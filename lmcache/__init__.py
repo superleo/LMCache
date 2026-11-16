@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # First Party
+from lmcache.v1.common.kv_format.detectors import vllm as _vllm_kv_detector
 from lmcache.v1.common.logging import init_logger
 
 # --------------------------
@@ -8,6 +9,10 @@ from lmcache.v1.common.logging import init_logger
 # --------------------------
 from lmcache.v1.platform import torch_dev as torch_dev
 from lmcache.v1.platform import torch_device_type as torch_device_type
+
+# common cannot import platform. The shared vLLM detector reads this name
+# to keep the 584-byte DSV4.1 geometry on MUSA only.
+_vllm_kv_detector.torch_device_type = torch_device_type
 
 try:
     # First Party

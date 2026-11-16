@@ -10,6 +10,9 @@ import torch
 
 # First Party
 from lmcache.v1.common.custom_types import EngineType
+from lmcache.v1.common.kv_format.blocked_scale import (
+    resolve_blocked_scale_geometry,
+)
 from lmcache.v1.common.kv_format.detectors.base import (
     EngineDetector,
     measure_list_depth_until_tensor,
@@ -23,6 +26,12 @@ from lmcache.v1.common.logging import init_logger
 import lmcache.lmcache_native as lmcache_native
 
 logger = init_logger(__name__)
+
+# ``lmcache`` package init overwrites this with the detected accelerator.
+# This module cannot import platform (common must not depend on it). Tests
+# replace the name directly. Empty keeps the 584-byte DSV4.1 row on the
+# regular MLA path.
+torch_device_type = ""
 
 
 def resolve_vllm_kv_layout(layout_hints: LayoutHints) -> str:
@@ -39,9 +48,20 @@ def resolve_vllm_kv_layout(layout_hints: LayoutHints) -> str:
 
 
 def _is_blocked_indexer_plane(t: torch.Tensor) -> bool:
-    """Whether a per-layer plane is the fp8 DSA indexer cache."""
-    # Row: 128 fp8 values + one fp32 scale.
-    return t.dtype == torch.uint8 and int(t.shape[-1]) == 132
+    """Whether a per-layer plane has a supported blocked-scale geometry."""
+    if t.dtype != torch.uint8:
+        return False
+    row_bytes = int(t.shape[-1])
+    # The 584-byte DSV4.1 geometry is currently implemented only by MUSA.
+    # Keep the shared detector from routing it to backends whose blocked-scale
+    # kernels still implement the 132-byte DSV4 contract.
+    if row_bytes == 584 and torch_device_type != "musa":
+        return False
+    try:
+        resolve_blocked_scale_geometry(row_bytes)
+    except ValueError:
+        return False
+    return True
 
 
 class VLLM_Detector(EngineDetector):
